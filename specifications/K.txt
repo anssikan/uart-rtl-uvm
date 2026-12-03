@@ -1,0 +1,53 @@
+DESIGN OVERVIEW
+
+- Full-duplex 8-bit UART with APB interface and TX and RX FIFOs.
+- Configurable none/even/odd parity and one or two stop bits.
+- Receive error reporting and interrupts.
+
+EXTERNAL INTERFACE
+
+Top-level module interface:
+
+module uart_apb #(
+    parameter int unsigned CLK_FREQ = 50_000_000,
+    parameter int unsigned BAUD_RATE = 115_200,
+    parameter int unsigned OVERSAMPLE_RATE = 16
+) (
+    input logic PCLK,
+    input logic PRESETn,
+    input logic [7:0] PADDR,
+    input logic PSEL,
+    input logic PENABLE,
+    input logic PWRITE,
+    input logic [31:0] PWDATA,
+    output logic [31:0] PRDATA,
+    output logic PREADY,
+    output logic PSLVERR,
+    output logic irq,
+    input logic serial_in,
+    output logic serial_out
+);
+
+- PCLK is 50 MHz.
+- PRESETn is active-low.
+- APB3-style transfers without wait states.
+- PREADY is high when idle.
+- Addresses are byte addresses.
+
+Register map: Address, Register, Access, {Field(s)}
+
+0x00, CTRL, R/W, {[0] parity enable, [1] odd parity select, [2] two stop bits}
+0x04, TXDATA, W, {[7:0] data to transmit}
+0x08, RXDATA, R, {[7:0] received data, [8] parity error}
+0x0C, STATUS, R, {[0] TX ready, [1] RX ready}
+0x10, ERROR_STATUS, R/W1C, {[0] framing error, [1] overrun}
+0x14, IRQ_ENABLE, R/W, {[0] RX ready, [1] TX ready, [2] framing error, [3] overrun}
+0x18, IRQ_STATUS, R, {[0] RX ready, [1] TX ready, [2] framing error, [3] overrun}
+
+- Unimplemented read bits are zero.
+
+DELIVERABLE
+
+- Implement the UART IP block in synthesizable SystemVerilog.
+- Provide complete contents of all required RTL source files with filenames.
+- Do not generate a testbench.

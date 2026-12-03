@@ -1,0 +1,102 @@
+DESIGN OVERVIEW
+
+- Full-duplex 8-bit UART with APB interface and TX and RX FIFOs.
+- Configurable none/even/odd parity and one or two stop bits.
+- Receive error reporting and interrupts.
+
+BEHAVIORAL REQUIREMENTS
+
+Serial communication:
+
+- Frames have a low start bit, 8 data bits (LSB first), optional parity and one or two high stop bits.
+- When parity is enabled the total number of high data and parity bits must be even or odd as required by the parity selection.
+- Use the frame settings at each accepted transmit write and at the start of each received frame. Later changes do not affect queued or active frames.
+- Transmit the accepted bytes once and in order (unless a reset causes them to be discarded). Do not transmit any extra frames.
+- Serial lines are high when idle.
+
+Timing and reception:
+
+- Transmit the bits at a period of 1 / BAUD_RATE seconds (within 2%). Keep the line high for at least the required stop duration (same tolerance).
+- Receive frames at the configured baud rate with bit periods either about 2% short or long. Support back-to-back frames.
+- Ignore any short false starts with no data or errors reported.
+- At the configured baud rate, ignore any isolated glitches near the bit centre which last for well under one oversampling interval. A longer change to the opposite level spanning the center and one such interval on each side must be a change of the received bit.
+- At the configured baud rate, make bytes with valid stop bits and their parity error bit available by the end of the last stop bit if there is room.
+
+FIFO behavior:
+
+- Each FIFO holds four bytes. A frame which has already been taken for transmission doesn't count against that.
+- Transmit ready means that another write can be accepted. Receive ready means that unread data is available.
+- A successful receive data read will return the data and remove the oldest byte along with its parity error bit. All other reads will not remove the data.
+- Reject transmit writes with no space and receive reads with no data. Accept new entries into either full FIFO if an entry leaves that FIFO on the same clock edge.
+
+APB interface:
+
+- Complete transfers on the first rising clock edge in the access phase (while out of reset). Provide the read data and error response by that edge and apply any side effects only once at completion.
+- Report APB errors for invalid/unaligned addresses, incorrect access directions and rejected FIFO accesses. Rejected accesses have no side effects, successful accesses have no bus error.
+- Ignore writes to unused bits. Store the written frame settings and interrupt enables, including odd parity selection when parity is disabled.
+
+Error handling:
+
+- Keep the bytes with incorrect parity if the stop bits are valid and there is space available. Set the parity error bit for those and clear it for all the other bytes which are accepted.
+- Discard frames with an invalid stop bit and generate a framing error (even if parity is also wrong).
+- If a byte with valid stop bits cannot fit, then discard it, keep the older bytes and report an overrun.
+- Framing and overrun flags remain set until reset or cleared by writing one to their bit. Writing zero leaves them unchanged. If a new error and a clear of the same flag occur on the same clock edge, the flag stays set.
+
+Interrupts:
+
+- Interrupt status reports receive ready, transmit ready, framing error, and overrun regardless of which sources are enabled.
+- Keep the interrupt output high at all times if any pending source is enabled. Disabling an interrupt does not clear the pending status of that interrupt.
+
+Reset:
+
+- On reset, immediately return the transmit line to idle high, cancel any active frames, and empty both FIFOs.
+- Clear frame settings, error flags and interrupt enables. The default frame has no parity and one stop bit. Only transmit ready is set in the status and interrupt status. Bus error and interrupt output are both low.
+- Return to normal operation following a reset without restoring the data that was discarded.
+
+EXTERNAL INTERFACE
+
+Top-level module interface:
+
+module uart_apb #(
+    parameter int unsigned CLK_FREQ = 50_000_000,
+    parameter int unsigned BAUD_RATE = 115_200,
+    parameter int unsigned OVERSAMPLE_RATE = 16
+) (
+    input logic PCLK,
+    input logic PRESETn,
+    input logic [7:0] PADDR,
+    input logic PSEL,
+    input logic PENABLE,
+    input logic PWRITE,
+    input logic [31:0] PWDATA,
+    output logic [31:0] PRDATA,
+    output logic PREADY,
+    output logic PSLVERR,
+    output logic irq,
+    input logic serial_in,
+    output logic serial_out
+);
+
+- PCLK is 50 MHz.
+- PRESETn is active-low.
+- APB3-style transfers without wait states.
+- PREADY is high when idle.
+- Addresses are byte addresses.
+
+Register map: Address, Register, Access, {Field(s)}
+
+0x00, CTRL, R/W, {[0] parity enable, [1] odd parity select, [2] two stop bits}
+0x04, TXDATA, W, {[7:0] data to transmit}
+0x08, RXDATA, R, {[7:0] received data, [8] parity error}
+0x0C, STATUS, R, {[0] TX ready, [1] RX ready}
+0x10, ERROR_STATUS, R/W1C, {[0] framing error, [1] overrun}
+0x14, IRQ_ENABLE, R/W, {[0] RX ready, [1] TX ready, [2] framing error, [3] overrun}
+0x18, IRQ_STATUS, R, {[0] RX ready, [1] TX ready, [2] framing error, [3] overrun}
+
+- Unimplemented read bits are zero.
+
+DELIVERABLE
+
+- Implement the UART IP block in synthesizable SystemVerilog.
+- Provide complete contents of all required RTL source files with filenames.
+- Do not generate a testbench.
